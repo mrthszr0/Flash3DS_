@@ -43,7 +43,6 @@ jobs:
       - name: Patch cia.rsf (Logo & Priority)
         run: |
           sed -i 's/Logo[[:space:]]*:[[:space:]]*Homebrew/Logo                    : Nintendo/' cia.rsf
-          sed -i 's/Priority[[:space:]]*:[[:space:]]*16/Priority                : 48/' cia.rsf
           grep -E "Logo|Priority" cia.rsf
 
       - name: Build Flash3DS.cia
