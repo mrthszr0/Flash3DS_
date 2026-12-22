@@ -17,8 +17,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Compile Flash3DS (ELF, SMDH, 3DSX)
-        run: |
-          make
+        run: make
 
       - name: Pass compiled files to CIA packager
         uses: actions/upload-artifact@v4
@@ -41,9 +40,172 @@ jobs:
         with:
           name: compiled-intermediate
 
-      - name: Build Flash3DS.cia
+      - name: Patch cia.rsf (Logo & Priority)
         run: |
-          python3 scripts/build_cia.py
+          sed -i 's/Logo[[:space:]]*:[[:space:]]*Homebrew/Logo                    : Nintendo/' cia.rsf
+          sed -i 's/Priority[[:space:]]*:[[:space:]]*16/Priority                : 48/' cia.rsf
+          grep -E "Logo|Priority" cia.rsf
+
+      - name: Build Flash3DS.cia
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - << 'PYEOF'
+          import json, os, stat, subprocess, sys, tempfile, urllib.request, zipfile
+
+          TOOLS_DIR = os.path.abspath("cia_tools")
+          os.makedirs(TOOLS_DIR, exist_ok=True)
+          TOKEN = os.environ.get("GH_TOKEN", "")
+
+          def make_headers(api=False):
+              h = {"User-Agent": "Flash3DS-CI-Builder"}
+              if api:
+                  h["Accept"] = "application/vnd.github+json"
+              if TOKEN:
+                  h["Authorization"] = f"Bearer {TOKEN}"
+              return h
+
+          def http_get_json(url):
+              req = urllib.request.Request(url, headers=make_headers(api=True))
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          def download_file(url, dest_path):
+              req = urllib.request.Request(url, headers=make_headers(api=False))
+              with urllib.request.urlopen(req, timeout=60) as resp, open(dest_path, "wb") as out:
+                  out.write(resp.read())
+
+          def make_executable(path):
+              st = os.stat(path)
+              os.chmod(path, st.st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+
+          def find_binary_in_zip(zip_path, bin_name, dest_path):
+              with zipfile.ZipFile(zip_path, "r") as zf:
+                  candidates = []
+                  for name in zf.namelist():
+                      if name.endswith("/"):
+                          continue
+                      base = os.path.basename(name)
+                      low = name.lower()
+                      if base == bin_name and not low.endswith(".exe"):
+                          score = 0
+                          if "linux-x86_64" in low or "linux_x86_64" in low or "ubuntu" in low:
+                              score += 10
+                          elif "linux" in low:
+                              score += 5
+                          elif any(x in low for x in ["macos", "darwin", "win", "arm", "i686", "32"]):
+                              score -= 10
+                          candidates.append((score, name))
+                  if not candidates:
+                      print(f"No {bin_name} found in zip. Entries: {zf.namelist()}", flush=True)
+                      return False
+                  candidates.sort(key=lambda x: x[0], reverse=True)
+                  chosen = candidates[0][1]
+                  print(f"Extracting {chosen} -> {dest_path}", flush=True)
+                  with zf.open(chosen) as src, open(dest_path, "wb") as dst:
+                      dst.write(src.read())
+                  make_executable(dest_path)
+                  return True
+
+          def binary_works(path):
+              try:
+                  r = subprocess.run([path], capture_output=True, text=True, timeout=10)
+                  return r.returncode in (0, 1, 2)
+              except Exception as e:
+                  print(f"Binary test failed for {path}: {e}", flush=True)
+                  return False
+
+          def fetch_makerom():
+              dest = os.path.join(TOOLS_DIR, "makerom")
+              try:
+                  releases = http_get_json("https://api.github.com/repos/3DSGuy/Project_CTR/releases?per_page=30")
+                  for rel in releases:
+                      for asset in rel.get("assets", []):
+                          name = asset.get("name", "").lower()
+                          if "makerom" in name and ("ubuntu" in name or "linux" in name) and "x86_64" in name and name.endswith(".zip"):
+                              print(f"Downloading makerom: {asset['name']}", flush=True)
+                              with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
+                                  zpath = tf.name
+                              download_file(asset["browser_download_url"], zpath)
+                              ok = find_binary_in_zip(zpath, "makerom", dest)
+                              os.unlink(zpath)
+                              if ok and binary_works(dest):
+                                  return dest
+              except Exception as e:
+                  print(f"makerom release download failed ({e}), building from source...", flush=True)
+
+              src_dir = os.path.join(TOOLS_DIR, "Project_CTR")
+              subprocess.run(["git", "clone", "--depth", "1", "https://github.com/3DSGuy/Project_CTR.git", src_dir], check=True)
+              makerom_dir = os.path.join(src_dir, "makerom")
+              subprocess.run(["make", "-C", makerom_dir, "deps"], check=True)
+              subprocess.run(["make", "-C", makerom_dir], check=True)
+              for cand in [os.path.join(makerom_dir, "bin", "makerom"), os.path.join(makerom_dir, "makerom")]:
+                  if os.path.isfile(cand):
+                      make_executable(cand)
+                      return cand
+              raise RuntimeError("Failed to build makerom from source")
+
+          def fetch_bannertool():
+              dest = os.path.join(TOOLS_DIR, "bannertool")
+              repos = [
+                  "https://api.github.com/repos/Epicpkmn11/bannertool/releases?per_page=10",
+                  "https://api.github.com/repos/Steveice10/bannertool/releases?per_page=10",
+              ]
+              for api_url in repos:
+                  try:
+                      releases = http_get_json(api_url)
+                      for rel in releases:
+                          for asset in rel.get("assets", []):
+                              name = asset.get("name", "").lower()
+                              if name.endswith(".zip") and ("bannertool" in name or "linux" in name):
+                                  print(f"Downloading bannertool: {asset['name']} from {api_url}", flush=True)
+                                  with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tf:
+                                      zpath = tf.name
+                                  download_file(asset["browser_download_url"], zpath)
+                                  ok = find_binary_in_zip(zpath, "bannertool", dest)
+                                  os.unlink(zpath)
+                                  if ok and binary_works(dest):
+                                      return dest
+                  except Exception as e:
+                      print(f"bannertool fetch from {api_url} failed: {e}", flush=True)
+
+              print("Building bannertool from source...", flush=True)
+              src_dir = os.path.join(TOOLS_DIR, "3ds-bannertool")
+              subprocess.run(["git", "clone", "--depth", "1", "--recursive", "https://github.com/carstene1ns/3ds-bannertool.git", src_dir], check=True)
+              if os.path.isfile(os.path.join(src_dir, "CMakeLists.txt")):
+                  bdir = os.path.join(src_dir, "build")
+                  subprocess.run(["cmake", "-S", src_dir, "-B", bdir], check=True)
+                  subprocess.run(["cmake", "--build", bdir], check=True)
+              else:
+                  subprocess.run(["make", "-C", src_dir], check=True)
+              for root, _, files in os.walk(src_dir):
+                  if "bannertool" in files:
+                      cand = os.path.join(root, "bannertool")
+                      make_executable(cand)
+                      return cand
+              raise RuntimeError("Failed to obtain bannertool")
+
+          bannertool = fetch_bannertool()
+          makerom = fetch_makerom()
+
+          print("Generating banner.bin...", flush=True)
+          r1 = subprocess.run([bannertool, "makebanner", "-i", "banner.png", "-a", "banner.wav", "-o", "banner.bin"], capture_output=True, text=True)
+          print(r1.stdout, r1.stderr, flush=True)
+          if r1.returncode != 0:
+              sys.exit(f"bannertool failed with code {r1.returncode}")
+
+          print("Packaging Flash3DS.cia...", flush=True)
+          r2 = subprocess.run([
+              makerom, "-f", "cia", "-o", "Flash3DS.cia", "-rsf", "cia.rsf",
+              "-target", "t", "-exefslogo",
+              "-elf", "Flash3DS.elf", "-icon", "Flash3DS.smdh", "-banner", "banner.bin"
+          ], capture_output=True, text=True)
+          print(r2.stdout, r2.stderr, flush=True)
+          if r2.returncode != 0:
+              sys.exit(f"makerom failed with code {r2.returncode}")
+
+          print(f"SUCCESS: Flash3DS.cia ({os.path.getsize('Flash3DS.cia')} bytes)", flush=True)
+          PYEOF
 
       - name: Upload Flash3DS-CIA Artifact
         uses: actions/upload-artifact@v4
@@ -54,7 +216,7 @@ jobs:
             Flash3DS.3dsx
             flashcards.csv
 
-      - name: Publish GitHub Release (for FBI QR / direct download)
+      - name: Publish GitHub Release
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -62,4 +224,5 @@ jobs:
           gh release delete latest --yes || true
           gh release create latest Flash3DS.cia Flash3DS.3dsx flashcards.csv \
             --title "Flash3DS Latest Build" \
-            --notes "FBI ile kurmak icin Flash3DS.cia dosyasini indir. Kart destesi icin flashcards.csv dosyasini SD kartina at."
+            --notes "FBI ile kurmak icin Flash3DS.cia dosyasini indir."
+          
