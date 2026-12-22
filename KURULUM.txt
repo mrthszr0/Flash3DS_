@@ -1,0 +1,25 @@
+Flash3DS (.CIA) - PC Olmadan 3DS HOME Menusune Kurulum Rehberi
+==============================================================
+
+1. GITHUB UZERINDEN OTOMATIK .CIA DERLEME (Ucretsiz, Tarayicidan):
+   a) github.com'da yeni bir depo (New Repository) olustur (ornegin "Flash3DS", Public secersen QR ile direkt kurulabilir).
+      "Add a README file" kutusunu isaretle.
+   b) Depo sayfasinda yesil "Code" butonuna -> "Codespaces" -> "Create codespace on main" de.
+   c) Acilan ekranda sol taraftaki dosya listesine bu ZIP dosyasini (Flash3DS-project-v2.zip) yukle.
+   d) Alttaki terminale su tek satiri yapistir ve Enter'a bas:
+      unzip -o Flash3DS-project-v2.zip && cp -r Flash3DS/. . && rm -rf Flash3DS Flash3DS-project-v2.zip && git add . && git commit -m "Flash3DS CIA" && git push
+
+2. HAZIR Flash3DS.cia DOSYASINI AL (~1 dakika):
+   a) Depo sayfana donup "Actions" sekmesine gir.
+   b) "Build Flash3DS (CIA + 3DSX)" isleminin yesil tik olmasini bekle.
+   c) Isleme girip en alttaki "Artifacts" bolumunden "Flash3DS-CIA" paketini indir (icinde Flash3DS.cia + Flash3DS.3dsx + flashcards.csv var).
+   * BONUS (En Kolay Kurulum - Depo Public ise):
+     Depo ana sayfasinda sagdaki "Releases" bolumunde "Flash3DS Latest Build" otomatik olusur.
+     Oradaki "Flash3DS.cia" linkini kopyalayip telefonunda herhangi bir QR kod sitesine yapistir,
+     3DS'te FBI -> Remote Install -> Scan QR Code ile kameradan okut: Wi-Fi ile dogrudan HOME Menusune kurulur!
+
+3. FTPD + FBI ILE KURULUM (Alternatif):
+   a) 3DS'te FTPD uygulamasini ac, telefon/tabletten FTP uygulamasiyla baglan.
+   b) "Flash3DS.cia" dosyasini SD kartta /cias/ klasorune, "flashcards.csv" dosyasini /flashcards.csv (veya /3ds/flashcards.csv) konumuna at.
+   c) 3DS'te FBI -> SD -> cias -> Flash3DS.cia -> "Install and delete CIA" sec.
+   d) HOME Menusune don: hediye paketini ac ve Flash3DS'i kullan!

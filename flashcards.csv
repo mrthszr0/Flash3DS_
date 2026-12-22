@@ -1,0 +1,8 @@
+# Flash3DS Ornek Kart Destesi
+# Format: Soru;Cevap (her satir bir kart, # ile baslayan satirlar yok sayilir)
+# Turkce karakterleri normal yazabilirsin, uygulama 3DS fontuna otomatik uyarlar.
+
+3DS üst ekran çözünürlüğü nedir?;400 x 240 piksel
+Flash3DS CIA nasıl kurulur?;FBI uygulamasından Flash3DS.cia seçilip Install and delete CIA ile HOME Menüsüne kurulur
+Tekrar Et butonu ne işe yarar?;Bilemediğin kartı kuyruğun sonuna atar, bitene kadar tekrar sorar
+SD kartta bu dosya nerede olmalı?;/flashcards.csv, /3ds/flashcards.csv veya /Flash3DS/flashcards.csv
